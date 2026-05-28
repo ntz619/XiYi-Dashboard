@@ -1,0 +1,401 @@
+import React, { useMemo, useState } from "react";
+
+const data = [
+  { x: 2.12, y: 2.66 },
+  { x: 3.85, y: 3.34 },
+  { x: 3.2, y: 3.02 },
+  { x: 2.8, y: 2.89 },
+  { x: 1.47, y: 2.51 },
+  { x: 1.48, y: 2.3 },
+  { x: 1.17, y: 2.23 },
+  { x: 3.6, y: 3.14 },
+  { x: 2.8, y: 2.83 },
+  { x: 3.12, y: 3.07 },
+];
+
+function cost(w0, w1) {
+  const n = data.length;
+  return data.reduce((sum, p) => {
+    const prediction = w1 * p.x + w0;
+    return sum + (p.y - prediction) ** 2;
+  }, 0) / (2 * n);
+}
+
+function gradient(w0, w1) {
+  const n = data.length;
+  let dw0 = 0;
+  let dw1 = 0;
+
+  for (const p of data) {
+    const prediction = w1 * p.x + w0;
+    const error = prediction - p.y;
+    dw0 += error;
+    dw1 += p.x * error;
+  }
+
+  return { dw0: dw0 / n, dw1: dw1 / n };
+}
+
+function runGradientDescent(initialW0, initialW1, eta, iterations) {
+  let w0 = initialW0;
+  let w1 = initialW1;
+  const path = [{ w0, w1, E: cost(w0, w1) }];
+
+  for (let k = 0; k < iterations; k++) {
+    const { dw0, dw1 } = gradient(w0, w1);
+    w0 = w0 - eta * dw0;
+    w1 = w1 - eta * dw1;
+    path.push({ w0, w1, E: cost(w0, w1) });
+  }
+
+  return path;
+}
+
+function fmt(value, digits = 4) {
+  if (!Number.isFinite(value)) return "unstable";
+  return value.toFixed(digits);
+}
+
+function axisMap(value, min, max, start, end) {
+  return start + ((value - min) / (max - min)) * (end - start);
+}
+
+function RegressionPlot({ w0, w1 }) {
+  const width = 720;
+  const height = 360;
+  const pad = 46;
+  const xMin = 0.9;
+  const xMax = 4.1;
+  const yMin = 2.0;
+  const yMax = 3.7;
+
+  const sx = (x) => axisMap(x, xMin, xMax, pad, width - pad);
+  const sy = (y) => axisMap(y, yMin, yMax, height - pad, pad);
+
+  const lineX1 = xMin;
+  const lineX2 = xMax;
+  const lineY1 = w1 * lineX1 + w0;
+  const lineY2 = w1 * lineX2 + w0;
+
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="w-full rounded-2xl bg-white shadow-sm">
+      <rect x="0" y="0" width={width} height={height} rx="18" fill="white" />
+
+      {[1, 2, 3, 4].map((x) => (
+        <g key={`x-${x}`}>
+          <line x1={sx(x)} y1={pad} x2={sx(x)} y2={height - pad} stroke="currentColor" className="text-slate-100" />
+          <text x={sx(x)} y={height - 18} textAnchor="middle" className="fill-slate-500 text-xs">{x}</text>
+        </g>
+      ))}
+
+      {[2.0, 2.5, 3.0, 3.5].map((y) => (
+        <g key={`y-${y}`}>
+          <line x1={pad} y1={sy(y)} x2={width - pad} y2={sy(y)} stroke="currentColor" className="text-slate-100" />
+          <text x="18" y={sy(y) + 4} className="fill-slate-500 text-xs">{y.toFixed(1)}</text>
+        </g>
+      ))}
+
+      <line x1={pad} y1={height - pad} x2={width - pad} y2={height - pad} stroke="currentColor" className="text-slate-300" />
+      <line x1={pad} y1={pad} x2={pad} y2={height - pad} stroke="currentColor" className="text-slate-300" />
+
+      {data.map((p, idx) => {
+        const pred = w1 * p.x + w0;
+        return (
+          <line
+            key={`residual-${idx}`}
+            x1={sx(p.x)}
+            y1={sy(p.y)}
+            x2={sx(p.x)}
+            y2={sy(pred)}
+            stroke="currentColor"
+            className="text-slate-300"
+            strokeDasharray="4 4"
+          />
+        );
+      })}
+
+      <line
+        x1={sx(lineX1)}
+        y1={sy(lineY1)}
+        x2={sx(lineX2)}
+        y2={sy(lineY2)}
+        stroke="currentColor"
+        className="text-indigo-600"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+
+      {data.map((p, idx) => (
+        <circle key={idx} cx={sx(p.x)} cy={sy(p.y)} r="6" className="fill-slate-900" />
+      ))}
+
+      <text x={width - pad} y={pad - 14} textAnchor="end" className="fill-slate-700 text-sm font-semibold">
+        f(x) = {fmt(w1, 3)}x + {fmt(w0, 3)}
+      </text>
+      <text x={width / 2} y={height - 4} textAnchor="middle" className="fill-slate-500 text-xs">x</text>
+      <text x="12" y={height / 2} transform={`rotate(-90 12 ${height / 2})`} textAnchor="middle" className="fill-slate-500 text-xs">y</text>
+    </svg>
+  );
+}
+
+function ContourPlot({ path }) {
+  const width = 720;
+  const height = 360;
+  const pad = 46;
+  const w0Min = 0.5;
+  const w0Max = 2.3;
+  const w1Min = 0.1;
+  const w1Max = 1.1;
+  const sx = (w0) => axisMap(w0, w0Min, w0Max, pad, width - pad);
+  const sy = (w1) => axisMap(w1, w1Min, w1Max, height - pad, pad);
+
+  const cells = useMemo(() => {
+    const rows = 32;
+    const cols = 58;
+    const values = [];
+    let maxE = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const w0 = w0Min + (c / (cols - 1)) * (w0Max - w0Min);
+        const w1 = w1Min + (r / (rows - 1)) * (w1Max - w1Min);
+        const E = cost(w0, w1);
+        maxE = Math.max(maxE, E);
+        values.push({ w0, w1, E, r, c });
+      }
+    }
+    return { rows, cols, values, maxE };
+  }, []);
+
+  const shownPath = path.filter((_, i) => i % Math.max(1, Math.floor(path.length / 120)) === 0 || i === path.length - 1);
+  const pathString = shownPath.map((p, i) => `${i === 0 ? "M" : "L"} ${sx(p.w0)} ${sy(p.w1)}`).join(" ");
+  const cellW = (width - 2 * pad) / cells.cols;
+  const cellH = (height - 2 * pad) / cells.rows;
+
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="w-full rounded-2xl bg-white shadow-sm">
+      <rect x="0" y="0" width={width} height={height} rx="18" fill="white" />
+
+      {cells.values.map((cell) => {
+        const intensity = Math.min(0.95, cell.E / cells.maxE);
+        return (
+          <rect
+            key={`${cell.r}-${cell.c}`}
+            x={sx(cell.w0) - cellW / 2}
+            y={sy(cell.w1) - cellH / 2}
+            width={cellW + 1}
+            height={cellH + 1}
+            fill={`rgba(79, 70, 229, ${0.08 + 0.45 * intensity})`}
+          />
+        );
+      })}
+
+      {[0.5, 1.0, 1.5, 2.0].map((w0) => (
+        <g key={`w0-${w0}`}>
+          <line x1={sx(w0)} y1={pad} x2={sx(w0)} y2={height - pad} stroke="white" opacity="0.7" />
+          <text x={sx(w0)} y={height - 18} textAnchor="middle" className="fill-slate-500 text-xs">{w0.toFixed(1)}</text>
+        </g>
+      ))}
+
+      {[0.2, 0.4, 0.6, 0.8, 1.0].map((w1) => (
+        <g key={`w1-${w1}`}>
+          <line x1={pad} y1={sy(w1)} x2={width - pad} y2={sy(w1)} stroke="white" opacity="0.7" />
+          <text x="16" y={sy(w1) + 4} className="fill-slate-500 text-xs">{w1.toFixed(1)}</text>
+        </g>
+      ))}
+
+      <path d={pathString} fill="none" stroke="currentColor" className="text-slate-950" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+
+      {shownPath.map((p, idx) => (
+        <circle key={idx} cx={sx(p.w0)} cy={sy(p.w1)} r={idx === shownPath.length - 1 ? 7 : 3} className={idx === shownPath.length - 1 ? "fill-emerald-600" : "fill-slate-900"} />
+      ))}
+
+      <text x={width - pad} y={pad - 14} textAnchor="end" className="fill-slate-700 text-sm font-semibold">
+        Gradient-Descent-Pfad auf E(w₀,w₁)
+      </text>
+      <text x={width / 2} y={height - 4} textAnchor="middle" className="fill-slate-500 text-xs">w₀</text>
+      <text x="12" y={height / 2} transform={`rotate(-90 12 ${height / 2})`} textAnchor="middle" className="fill-slate-500 text-xs">w₁</text>
+    </svg>
+  );
+}
+
+function CostHistory({ history }) {
+  const width = 720;
+  const height = 240;
+  const pad = 42;
+  const maxK = Math.max(1, history.length - 1);
+  const finiteCosts = history.map((p) => p.E).filter(Number.isFinite);
+  const minE = Math.min(...finiteCosts);
+  const maxE = Math.max(...finiteCosts);
+  const yMin = Math.max(0, minE * 0.9);
+  const yMax = maxE === yMin ? yMin + 1 : maxE * 1.05;
+
+  const sx = (k) => axisMap(k, 0, maxK, pad, width - pad);
+  const sy = (E) => axisMap(E, yMin, yMax, height - pad, pad);
+  const stride = Math.max(1, Math.floor(history.length / 220));
+  const points = history
+    .filter((_, i) => i % stride === 0 || i === history.length - 1)
+    .map((p, i) => `${i === 0 ? "M" : "L"} ${sx(history.indexOf(p))} ${sy(p.E)}`)
+    .join(" ");
+
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="w-full rounded-2xl bg-white shadow-sm">
+      <rect x="0" y="0" width={width} height={height} rx="18" fill="white" />
+      {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+        const y = pad + t * (height - 2 * pad);
+        const value = yMax - t * (yMax - yMin);
+        return (
+          <g key={t}>
+            <line x1={pad} y1={y} x2={width - pad} y2={y} stroke="currentColor" className="text-slate-100" />
+            <text x="10" y={y + 4} className="fill-slate-500 text-xs">{value.toFixed(3)}</text>
+          </g>
+        );
+      })}
+      <path d={points} fill="none" stroke="currentColor" className="text-indigo-600" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+      <text x={width - pad} y={pad - 14} textAnchor="end" className="fill-slate-700 text-sm font-semibold">Kostenverlauf</text>
+      <text x={width / 2} y={height - 6} textAnchor="middle" className="fill-slate-500 text-xs">Iteration k</text>
+    </svg>
+  );
+}
+
+function StatCard({ label, value, note }) {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="text-sm text-slate-500">{label}</div>
+      <div className="mt-1 text-2xl font-bold text-slate-950">{value}</div>
+      {note && <div className="mt-1 text-xs text-slate-500">{note}</div>}
+    </div>
+  );
+}
+
+function Slider({ label, value, min, max, step, onChange }) {
+  return (
+    <label className="block rounded-2xl bg-slate-50 p-4">
+      <div className="mb-2 flex items-center justify-between gap-4">
+        <span className="text-sm font-medium text-slate-700">{label}</span>
+        <span className="rounded-full bg-white px-3 py-1 text-sm font-semibold text-slate-950 shadow-sm">{value}</span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full accent-indigo-600"
+      />
+    </label>
+  );
+}
+
+export default function LinearRegressionDashboard() {
+  const [initialW0, setInitialW0] = useState(1);
+  const [initialW1, setInitialW1] = useState(1);
+  const [eta, setEta] = useState(0.2);
+  const [iterations, setIterations] = useState(300);
+
+  const history = useMemo(
+    () => runGradientDescent(initialW0, initialW1, eta, iterations),
+    [initialW0, initialW1, eta, iterations]
+  );
+
+  const current = history[history.length - 1];
+  const grad = gradient(current.w0, current.w1);
+
+  return (
+    <div className="min-h-screen bg-slate-100 p-4 text-slate-950 sm:p-8">
+      <div className="mx-auto max-w-7xl space-y-6">
+        <header className="rounded-3xl bg-white p-6 shadow-sm">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-wide text-indigo-600">Lineare Regression</p>
+              <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Interaktives Gradient-Descent-Dashboard</h1>
+              <p className="mt-3 max-w-3xl text-slate-600">
+                Experimentiere mit Startwerten, Lernrate und Iterationen. Das Modell ist
+                <span className="font-semibold text-slate-900"> f(x)=w₁x+w₀</span> und minimiert die quadratische Kostenfunktion.
+              </p>
+            </div>
+            <div className="rounded-2xl bg-slate-950 px-5 py-4 text-white">
+              <div className="text-sm text-slate-300">Aktuelles Modell</div>
+              <div className="text-2xl font-bold">f(x) = {fmt(current.w1, 4)}x + {fmt(current.w0, 4)}</div>
+            </div>
+          </div>
+        </header>
+
+        <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
+          <aside className="space-y-4 rounded-3xl bg-white p-5 shadow-sm">
+            <h2 className="text-lg font-bold">Parameter steuern</h2>
+            <Slider label="Startwert w₀" value={initialW0} min={-1} max={3} step={0.05} onChange={setInitialW0} />
+            <Slider label="Startwert w₁" value={initialW1} min={-1} max={2} step={0.05} onChange={setInitialW1} />
+            <Slider label="Lernrate η" value={eta} min={0.01} max={0.24} step={0.01} onChange={setEta} />
+            <Slider label="Iterationen" value={iterations} min={0} max={600} step={10} onChange={setIterations} />
+
+            <div className="rounded-2xl bg-indigo-50 p-4 text-sm text-indigo-950">
+              <div className="font-bold">Update-Regel</div>
+              <div className="mt-2 font-mono text-xs leading-6">
+                w₀ ← w₀ − η · ∂E/∂w₀<br />
+                w₁ ← w₁ − η · ∂E/∂w₁
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
+              Die Lernrate ist hier auf maximal 0.24 begrenzt, damit der Lauf in diesem Datensatz stabil bleibt.
+            </div>
+          </aside>
+
+          <main className="space-y-6">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <StatCard label="w₀ intercept" value={fmt(current.w0, 4)} note="Verschiebung nach oben/unten" />
+              <StatCard label="w₁ slope" value={fmt(current.w1, 4)} note="Steigung der Geraden" />
+              <StatCard label="E(w₀,w₁)" value={fmt(current.E, 6)} note="Average squared loss mit 1/(2n)" />
+              <StatCard label="Gradient" value={`(${fmt(grad.dw0, 3)}, ${fmt(grad.dw1, 3)})`} note="nahe 0 bedeutet nahe Minimum" />
+            </div>
+
+            <section className="grid gap-6 xl:grid-cols-2">
+              <div className="rounded-3xl bg-white p-5 shadow-sm">
+                <div className="mb-4">
+                  <h2 className="text-xl font-bold">Datenpunkte und Regressionsgerade</h2>
+                  <p className="mt-1 text-sm text-slate-600">Gestrichelte Linien zeigen die Fehler pro Datenpunkt.</p>
+                </div>
+                <RegressionPlot w0={current.w0} w1={current.w1} />
+              </div>
+
+              <div className="rounded-3xl bg-white p-5 shadow-sm">
+                <div className="mb-4">
+                  <h2 className="text-xl font-bold">Kostenfunktion als Höhenkarte</h2>
+                  <p className="mt-1 text-sm text-slate-600">Der schwarze Pfad zeigt, wie Gradient Descent zum Minimum läuft.</p>
+                </div>
+                <ContourPlot path={history} />
+              </div>
+            </section>
+
+            <section className="rounded-3xl bg-white p-5 shadow-sm">
+              <div className="mb-4">
+                <h2 className="text-xl font-bold">Kosten sinken über die Iterationen</h2>
+                <p className="mt-1 text-sm text-slate-600">Bei guter Lernrate fällt E(w₀,w₁) Schritt für Schritt.</p>
+              </div>
+              <CostHistory history={history} />
+            </section>
+
+            <section className="rounded-3xl bg-white p-5 shadow-sm">
+              <h2 className="text-xl font-bold">Formeln aus der Aufgabe</h2>
+              <div className="mt-4 grid gap-4 md:grid-cols-3">
+                <div className="rounded-2xl bg-slate-50 p-4">
+                  <div className="text-sm font-semibold text-slate-500">Modell</div>
+                  <div className="mt-2 font-mono text-sm">f(xᵢ)=w₁xᵢ+w₀</div>
+                </div>
+                <div className="rounded-2xl bg-slate-50 p-4">
+                  <div className="text-sm font-semibold text-slate-500">Kostenfunktion</div>
+                  <div className="mt-2 font-mono text-sm">E = 1/(2n) Σ(yᵢ − f(xᵢ))²</div>
+                </div>
+                <div className="rounded-2xl bg-slate-50 p-4">
+                  <div className="text-sm font-semibold text-slate-500">Gelernte Werte</div>
+                  <div className="mt-2 font-mono text-sm">w₀≈1.8206, w₁≈0.3821</div>
+                </div>
+              </div>
+            </section>
+          </main>
+        </div>
+      </div>
+    </div>
+  );
+}
